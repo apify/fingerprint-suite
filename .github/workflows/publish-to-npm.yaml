@@ -1,47 +1,145 @@
 name: Publish
-# Started by `release-published.yml`, so that it runs from master and can use the environment that holds the token.
+
+# Dispatched on master (by `release-published.yml`, `model-release.yml` or by hand, see RELEASE.md), so it can use
+# the environment that holds the token. The code it publishes can come from any release branch, i.e. master or a
+# maintenance branch like `2.x`.
 on:
     workflow_dispatch:
         inputs:
-            tag:
-                description: Release tag to publish (e.g. v2.1.0)
+            ref:
+                description: Git tag, branch or commit to publish (e.g. v2.1.0, 2.x)
                 required: true
                 type: string
+            rc:
+                description: Publish the next release candidate (X.Y.Z-rc.N) under the rc dist-tag
+                required: false
+                type: boolean
+                default: false
+            model_pr:
+                description: The model update pull request the release comes from, for the release notes
+                required: false
+                type: string
+                default: ''
 
 permissions:
-    contents: write
-    id-token: write # Required for OIDC authentication.
+    contents: read
+
+concurrency:
+    group: publish-to-npm
+    cancel-in-progress: false
 
 jobs:
-    test_and_sync:
-        uses: apify/fingerprint-suite/.github/workflows/test-and-sync.yml@master
-        secrets: inherit
-
-    publish_latest:
-        name: Publish latest
+    resolve:
+        name: Resolve the release
         runs-on: ubuntu-22.04
-        needs: [test_and_sync]
-        environment:
-            name: npm
-            deployment: false
+        outputs:
+            sha: ${{ steps.release.outputs.sha }}
+            branch: ${{ steps.release.outputs.branch }}
+            version: ${{ steps.release.outputs.version }}
+            dist-tag: ${{ steps.release.outputs.dist-tag }}
         steps:
-            # The tag's code runs with the token below, so it has to be code that already went through master.
-            - name: Check that the tag is on master
+            - uses: actions/checkout@v6.1.0
+              with:
+                  ref: ${{ inputs.ref }}
+                  fetch-depth: 0
+
+            - name: Use Node.js 24
+              uses: actions/setup-node@v6.5.0
+              with:
+                  node-version: 24
+
+            # The release's code runs with the token below, so it has to be code that already went through a release
+            # branch. Release candidates go to `rc`, the newest major to `latest` and older majors to e.g. `v2`.
+            - name: Resolve the commit, version and dist-tag
+              id: release
               env:
                   GH_TOKEN: ${{ github.token }}
-                  TAG: ${{ inputs.tag }}
+                  REF: ${{ inputs.ref }}
+                  RC: ${{ inputs.rc }}
               run: |
                   set -euo pipefail
-                  status=$(gh api "repos/${GITHUB_REPOSITORY}/compare/master...refs/tags/${TAG}" --jq .status)
-                  if [[ "$status" != "identical" && "$status" != "behind" ]]; then
-                      echo "::error::${TAG} is not on master"
+                  sha=$(git rev-parse HEAD)
+
+                  branch=''
+                  for candidate in $(gh api --paginate "repos/${GITHUB_REPOSITORY}/branches" --jq '.[].name' | grep -E '^(master|[0-9]+\.x)$'); do
+                      status=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${candidate}...${sha}" --jq .status || true)
+                      if [[ "$status" == "identical" || "$status" == "behind" ]]; then
+                          branch=$candidate
+                          break
+                      fi
+                  done
+                  if [[ -z "$branch" ]]; then
+                      echo "::error::${sha} is not on a release branch (master or N.x)"
                       exit 1
                   fi
 
+                  if [[ "$RC" == "true" ]]; then
+                      version=$(node scripts/next-rc-version.mjs)
+                  elif [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+                      version=${REF#v}
+                  else
+                      version=$(node -p "require('./package.json').version")
+                  fi
+
+                  latest=$(npm view fingerprint-generator dist-tags.latest)
+                  if [[ "$version" == *-rc.* ]]; then
+                      dist_tag=rc
+                  elif [[ "$version" == *-* ]]; then
+                      echo "::error::Only release candidates (X.Y.Z-rc.N) are supported as pre-releases, got ${version}"
+                      exit 1
+                  elif (( ${version%%.*} < ${latest%%.*} )); then
+                      dist_tag="v${version%%.*}"
+                  else
+                      dist_tag=latest
+                  fi
+
+                  tagged=$(git rev-parse -q --verify "refs/tags/v${version}^{commit}" || true)
+                  if [[ -n "$tagged" && "$tagged" != "$sha" ]]; then
+                      echo "::error::v${version} already exists and points to ${tagged}, not ${sha}"
+                      exit 1
+                  fi
+
+                  {
+                      echo "sha=${sha}"
+                      echo "branch=${branch}"
+                      echo "version=${version}"
+                      echo "dist-tag=${dist_tag}"
+                  } >> "$GITHUB_OUTPUT"
+                  echo "Publishing ${version} from ${branch} (${sha}) under the \`${dist_tag}\` dist-tag" >> "$GITHUB_STEP_SUMMARY"
+
+    # Each release line is tested with its own test workflow, a new maintenance branch needs a job here too.
+    test_master:
+        name: Test master
+        needs: resolve
+        if: needs.resolve.outputs.branch == 'master'
+        uses: ./.github/workflows/test-and-sync.yml
+        with:
+            ref: ${{ needs.resolve.outputs.sha }}
+
+    test_2x:
+        name: Test 2.x
+        needs: resolve
+        if: needs.resolve.outputs.branch == '2.x'
+        uses: apify/fingerprint-suite/.github/workflows/test-and-sync.yml@2.x
+        with:
+            ref: ${{ needs.resolve.outputs.sha }}
+
+    publish_npm:
+        name: Publish to npm (${{ needs.resolve.outputs.dist-tag }})
+        needs: [resolve, test_master, test_2x]
+        if: ${{ !cancelled() && needs.resolve.result == 'success' && (needs.test_master.result == 'success' || needs.test_2x.result == 'success') }}
+        runs-on: ubuntu-22.04
+        environment:
+            name: npm
+            deployment: false
+        permissions:
+            contents: write
+            id-token: write # Required for OIDC authentication.
+        steps:
             - name: Checkout Source code
               uses: actions/checkout@v6.1.0
               with:
-                  ref: refs/tags/${{ inputs.tag }}
+                  ref: ${{ needs.resolve.outputs.sha }}
                   token: ${{ secrets.APIFY_SERVICE_ACCOUNT_GITHUB_TOKEN }}
 
             - name: Use Node.js
@@ -61,29 +159,66 @@ jobs:
                   restore-keys: |
                       turbo-${{ github.job }}-${{ github.ref_name }}-
 
-            - name: Release latest versions
+            - name: Publish ${{ needs.resolve.outputs.version }}
               run: |
                   git config --global user.name 'Apify Release Bot'
                   git config --global user.email 'noreply@apify.com'
 
-                  export GIT_TAG="$TAG"
                   pnpm release
               env:
-                  TAG: ${{ inputs.tag }}
+                  GIT_TAG: ${{ needs.resolve.outputs.version }}
+                  NPM_DIST_TAG: ${{ needs.resolve.outputs.dist-tag }}
 
+            # Release candidate versions only live on npm and in the git tag, like in crawlee and apify-sdk-js.
             - name: Commit the version bump
+              if: needs.resolve.outputs.dist-tag != 'rc'
               uses: stefanzweifel/git-auto-commit-action@v7.2.0
               with:
-                  branch: master
+                  branch: ${{ needs.resolve.outputs.branch }}
                   commit_message: 'chore: [skip ci] sync new package.json versions'
                   file_pattern: 'package*.json pnpm-lock.yaml'
                   commit_user_name: Apify Bot
                   commit_user_email: my-github-actions-bot@example.org
                   commit_author: Apify Bot <apify@apify.com>
 
+            # A release made by hand already has its tag. `release-published.yml` skips the release created here,
+            # as its version is already on npm.
+            - name: Tag the release
+              env:
+                  GH_TOKEN: ${{ secrets.APIFY_SERVICE_ACCOUNT_GITHUB_TOKEN }}
+                  VERSION: ${{ needs.resolve.outputs.version }}
+                  SHA: ${{ needs.resolve.outputs.sha }}
+                  DIST_TAG: ${{ needs.resolve.outputs.dist-tag }}
+                  MODEL_PR: ${{ inputs.model_pr }}
+              run: |
+                  set -euo pipefail
+
+                  if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" >/dev/null; then
+                      echo "v${VERSION} is already tagged."
+                      exit 0
+                  fi
+
+                  if [[ "$DIST_TAG" == "rc" ]]; then
+                      git tag "v${VERSION}" "$SHA"
+                      git push origin "refs/tags/v${VERSION}"
+                      exit 0
+                  fi
+
+                  if [[ -n "$MODEL_PR" ]]; then
+                      gh release create "v${VERSION}" --target "$SHA" --title "v${VERSION}" --notes "This is an automated release of the model used by the \`fingerprint-suite\`.
+
+                  The only difference between this release and the previous one is the model used to generate fingerprints.
+
+                  Reviewed and merged in #${MODEL_PR}."
+                  else
+                      gh release create "v${VERSION}" --target "$SHA" --title "v${VERSION}" --generate-notes
+                  fi
+
+    # Only the line on `latest` publishes the Python package (it holds the same model data in every line).
     publish_to_pypi:
         name: Publish to PyPI
-        needs: publish_latest # Publish only if publishing to JS worked.
+        needs: [resolve, publish_npm]
+        if: needs.resolve.outputs.dist-tag == 'latest'
         runs-on: ubuntu-latest
         permissions:
             contents: write
@@ -94,7 +229,7 @@ jobs:
         steps:
             - uses: actions/checkout@v6.1.0
               with:
-                  ref: refs/tags/${{ inputs.tag }}
+                  ref: ${{ needs.resolve.outputs.sha }}
             - uses: actions/setup-python@v6.3.0
               with:
                   python-version: '3.14'
@@ -104,5 +239,8 @@ jobs:
               run: uv build
 
             # Publishes the package to PyPI using PyPA official GitHub action with OIDC authentication.
+            # Releases without a model update keep the Python version, so there is nothing new to upload.
             - name: Publish package to PyPI
               uses: pypa/gh-action-pypi-publish@release/v1
+              with:
+                  skip-existing: true

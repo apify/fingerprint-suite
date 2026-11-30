@@ -14,8 +14,15 @@ jobs:
         permissions:
             actions: write
         steps:
+            # Releases created by `publish-to-npm.yaml` itself are already on npm.
             - name: Dispatch publish-to-npm.yaml on master
               env:
                   GH_TOKEN: ${{ github.token }}
                   TAG: ${{ github.event.release.tag_name }}
-              run: gh workflow run publish-to-npm.yaml --repo "$GITHUB_REPOSITORY" --ref master --field tag="$TAG"
+              run: |
+                  set -euo pipefail
+                  if [[ -n "$(npm view "fingerprint-generator@${TAG#v}" version 2>/dev/null)" ]]; then
+                      echo "${TAG} is already on npm, nothing to publish."
+                      exit 0
+                  fi
+                  gh workflow run publish-to-npm.yaml --repo "$GITHUB_REPOSITORY" --ref master --field ref="$TAG"

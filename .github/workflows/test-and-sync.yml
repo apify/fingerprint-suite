@@ -6,8 +6,14 @@ on:
         branches: [master, stable, major/v3]
     # PRs will run tests (skip deployment), including stacked ones targeting other branches
     pull_request:
-    # A release via GitHub releases will deploy the latest version
+    # `publish-to-npm.yaml` tests the commit it is about to publish
     workflow_call:
+        inputs:
+            ref:
+                description: Git ref to test, defaults to the ref the workflow runs on
+                required: false
+                type: string
+                default: ''
     workflow_dispatch:
 
 permissions:
@@ -21,6 +27,8 @@ jobs:
 
         steps:
             - uses: actions/checkout@v6.1.0
+              with:
+                  ref: ${{ inputs.ref }}
             - name: Use Node.js 22
               uses: actions/setup-node@v6.5.0
               with:
@@ -44,6 +52,8 @@ jobs:
 
         steps:
             - uses: actions/checkout@v6.1.0
+              with:
+                  ref: ${{ inputs.ref }}
             - name: Use Node.js ${{ matrix.node-version }}
               uses: actions/setup-node@v6.5.0
               with:
