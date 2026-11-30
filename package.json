@@ -65,7 +65,7 @@
         "playwright": "^1.65.1",
         "playwright-extra": "^4.3.6",
         "prettier": "3.8.1",
-        "puppeteer": "^24.4.0",
+        "puppeteer": "^25.19.0",
         "puppeteer-extra-plugin-stealth": "^2.11.2",
         "puppeteer-extra-plugin-user-preferences": "^2.4.1",
         "rimraf": "^6.0.0",
