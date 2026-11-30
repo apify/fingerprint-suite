@@ -1,14 +1,19 @@
 name: Run tests
 
 on:
-    # Push to master will deploy a dev version, push to stable deploys the latest version (and syncs the master branch)
+    # `2.x` is the v2 maintenance branch, master's `publish-to-npm.yaml` publishes it, see RELEASE.md on master.
     push:
-        branches: [master, stable]
-    # PRs will run tests (skip deployment)
+        branches: [2.x]
     pull_request:
-        branches: [master, stable]
-    # A release via GitHub releases will deploy the latest version
+        branches: [2.x]
+    # `publish-to-npm.yaml` tests the commit it is about to publish
     workflow_call:
+        inputs:
+            ref:
+                description: Git ref to test, defaults to the ref the workflow runs on
+                required: false
+                type: string
+                default: ''
     workflow_dispatch:
 
 permissions:
@@ -22,6 +27,8 @@ jobs:
 
         steps:
             - uses: actions/checkout@v6.1.0
+              with:
+                  ref: ${{ inputs.ref }}
             - name: Use Node.js 22
               uses: actions/setup-node@v6.5.0
               with:
@@ -43,6 +50,8 @@ jobs:
 
         steps:
             - uses: actions/checkout@v6.1.0
+              with:
+                  ref: ${{ inputs.ref }}
             - name: Use Node.js ${{ matrix.node-version }}
               uses: actions/setup-node@v6.5.0
               with:

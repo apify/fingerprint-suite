@@ -1,17 +1,17 @@
 name: Model release
 
 # Second half of the automated model update. `model-updater.yml` builds, verifies and
-# proposes a model as a `model-update/*` pull request; this workflow tags and releases it
-# once a human merges that PR. Creating the release is what triggers publish-to-npm.yaml,
-# so the publish is gated on the merge.
+# proposes a model as a `model-update/*` pull request; this workflow releases it once a
+# human merges that PR, so the publish is gated on the merge.
 #
 # Split out as part of the fix for https://github.com/apify/fingerprint-suite/issues/564,
 # where the updater pushed, tagged and released a degraded model unattended.
 
-# Triggers on the push to master, pull request runs cannot use the environment that holds the token.
+# Holds no secrets, so it also works on maintenance branches. `publish-to-npm.yaml` runs on master,
+# where it can use the environment that holds the token, and tags the release itself.
 on:
     push:
-        branches: [master]
+        branches: [master, '*.x']
 
 permissions:
     contents: read
@@ -30,54 +30,25 @@ jobs:
               id: pr
               env:
                   GH_TOKEN: ${{ github.token }}
+                  BRANCH: ${{ github.ref_name }}
               run: |
                   set -euo pipefail
                   number=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
-                      --jq '[.[] | select(.merged_at != null and .base.ref == "master" and (.head.ref | startswith("model-update/")))][0].number // empty')
+                      --jq "[.[] | select(.merged_at != null and .base.ref == \"${BRANCH}\" and (.head.ref | startswith(\"model-update/\")))][0].number // empty")
                   echo "number=${number}" >> "$GITHUB_OUTPUT"
 
     release:
-        name: Tag and release merged model
+        name: Publish merged model
         needs: find_model_update
         if: needs.find_model_update.outputs.pr-number != ''
         runs-on: ubuntu-22.04
-        environment:
-            name: npm
-            deployment: false
         permissions:
-            contents: write
+            actions: write
         steps:
-            - uses: actions/checkout@v6.1.0
-              with:
-                  ref: master
-                  token: ${{ secrets.APIFY_SERVICE_ACCOUNT_GITHUB_TOKEN }}
-
-            - name: Read merged version
-              id: version
-              run: |
-                  set -euo pipefail
-                  VERSION=$(node -p "require('./package.json').version")
-                  echo "version=${VERSION}" >> $GITHUB_OUTPUT
-                  echo "Releasing v${VERSION}"
-
-            - name: Create tag and release
+            - name: Dispatch publish-to-npm.yaml on master
               env:
-                  GH_TOKEN: ${{ secrets.APIFY_SERVICE_ACCOUNT_GITHUB_TOKEN }}
-                  VERSION: ${{ steps.version.outputs.version }}
+                  GH_TOKEN: ${{ github.token }}
                   PR_NUMBER: ${{ needs.find_model_update.outputs.pr-number }}
               run: |
-                  set -euo pipefail
-
-                  if gh release view "v${VERSION}" >/dev/null 2>&1; then
-                      echo "Release v${VERSION} already exists; nothing to do."
-                      exit 0
-                  fi
-
-                  gh release create "v${VERSION}" \
-                      --target master \
-                      --title "v${VERSION}" \
-                      --notes "This is an automated release of the model used by the \`fingerprint-suite\`.
-
-                  The only difference between this release and the previous one is the model used to generate fingerprints.
-
-                  Reviewed and merged in #${PR_NUMBER}."
+                  gh workflow run publish-to-npm.yaml --repo "$GITHUB_REPOSITORY" --ref master \
+                      --field ref="$GITHUB_SHA" --field model_pr="$PR_NUMBER"
