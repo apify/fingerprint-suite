@@ -9,7 +9,7 @@ for PACKAGE_NAME in "${PACKAGES_TO_PUBLISH[@]}"; do
   if [[ -d $FOLDER ]]; then
     echo "Publishing $PACKAGE_NAME"
     cd $FOLDER/dist
-    pnpm publish --no-git-checks
+    pnpm publish --no-git-checks --tag "${NPM_DIST_TAG:-latest}"
 
     cd $SCRIPT_DIR/../
   fi

@@ -1,6 +1,6 @@
 {
     "name": "header-generator",
-    "version": "2.1.90",
+    "version": "3.0.0-rc.0",
     "description": "NodeJS package for generating realistic browser-like HTTP headers.",
     "author": {
         "name": "Apify",
