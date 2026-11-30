@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
-import { parseArgument } from '@apify/validations';
+import type { parseArgument } from '@apify/validations';
 import { BayesianNetwork, utils } from 'generative-bayesian-network';
-import { z } from 'zod';
+import type { z } from 'zod';
 
 import {
     SUPPORTED_BROWSERS,
@@ -18,23 +20,42 @@ import {
 } from './constants.js';
 import { getBrowser, getUserAgent, getBrowsersFromQuery, shuffleArray } from './utils.js';
 
-const browserSpecificationSchema = z.strictObject({
-    name: z.string(),
-    minVersion: z.number().optional(),
-    maxVersion: z.number().optional(),
-    httpVersion: z.string().optional(),
-});
+const require = createRequire(import.meta.url);
 
-// Loose, because `FingerprintGenerator` passes its own options through here too.
-export const headerGeneratorOptionsSchema = z.looseObject({
-    browsers: z.array(z.union([browserSpecificationSchema, z.enum(SUPPORTED_BROWSERS)])).optional(),
-    operatingSystems: z.array(z.enum(SUPPORTED_OPERATING_SYSTEMS)).optional(),
-    devices: z.array(z.enum(SUPPORTED_DEVICES)).optional(),
-    locales: z.array(z.string()).optional(),
-    httpVersion: z.enum(SUPPORTED_HTTP_VERSIONS).optional(),
-    browserListQuery: z.string().optional(),
-    strict: z.boolean().optional(),
-});
+const createOptionsSchema = (zod: typeof z) => {
+    const browserSpecificationSchema = zod.strictObject({
+        name: zod.string(),
+        minVersion: zod.number().optional(),
+        maxVersion: zod.number().optional(),
+        httpVersion: zod.string().optional(),
+    });
+
+    // Loose, because `FingerprintGenerator` passes its own options through here too.
+    return zod.looseObject({
+        browsers: zod.array(zod.union([browserSpecificationSchema, zod.enum(SUPPORTED_BROWSERS)])).optional(),
+        operatingSystems: zod.array(zod.enum(SUPPORTED_OPERATING_SYSTEMS)).optional(),
+        devices: zod.array(zod.enum(SUPPORTED_DEVICES)).optional(),
+        locales: zod.array(zod.string()).optional(),
+        httpVersion: zod.enum(SUPPORTED_HTTP_VERSIONS).optional(),
+        browserListQuery: zod.string().optional(),
+        strict: zod.boolean().optional(),
+    });
+};
+
+let validateOptionsImpl: ((options: unknown) => void) | undefined;
+
+// zod is slow to load, so it is only loaded on the first validation. Its ESM entry is required on purpose, a plain
+// `require('zod')` would load zod's separate CJS build instead of sharing the instance with `@apify/validations`
+// and anything importing zod (e.g. crawlee).
+const validateOptions = (options: unknown): void => {
+    if (!validateOptionsImpl) {
+        const zod: { z: typeof z } = require(fileURLToPath(import.meta.resolve('zod')));
+        const validations: { parseArgument: typeof parseArgument } = require('@apify/validations');
+        const schema = createOptionsSchema(zod.z);
+        validateOptionsImpl = (value) => validations.parseArgument(value, schema, 'HeaderGeneratorOptions');
+    }
+    validateOptionsImpl(options);
+};
 
 /**
  * String specifying the HTTP version to use.
@@ -172,7 +193,7 @@ export class HeaderGenerator {
      * @param options Default header generation options used - unless overridden.
      */
     constructor(options: Partial<HeaderGeneratorOptions> = {}) {
-        parseArgument(options, headerGeneratorOptionsSchema, 'HeaderGeneratorOptions');
+        validateOptions(options);
         // Use a default setup when the necessary values are not provided
         const {
             browsers = SUPPORTED_BROWSERS,
@@ -225,7 +246,7 @@ export class HeaderGenerator {
         requestDependentHeaders: Headers = {},
         userAgentValues?: string[],
     ): Headers {
-        parseArgument(options, headerGeneratorOptionsSchema, 'HeaderGeneratorOptions');
+        validateOptions(options);
 
         for (const [key, value] of Object.entries(options)) {
             if (!value) {
