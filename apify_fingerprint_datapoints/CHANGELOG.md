@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.17.0 - (2026-12-01)
+
+- Updated data. Same as npm package `fingerprint-generator` version `2.1.91`
+
 ## 0.16.0 - (2026-11-09)
 
 - Updated data. Same as npm package `fingerprint-generator` version `2.1.90`
