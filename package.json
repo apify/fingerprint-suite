@@ -2,7 +2,7 @@
     "name": "fingerprint-suite",
     "private": true,
     "type": "module",
-    "version": "3.0.0-rc.0",
+    "version": "3.0.0",
     "description": "",
     "keywords": [
         "apify",

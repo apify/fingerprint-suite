@@ -1,6 +1,6 @@
 {
     "name": "generative-bayesian-network",
-    "version": "3.0.0-rc.0",
+    "version": "3.0.0",
     "author": {
         "name": "Apify"
     },
