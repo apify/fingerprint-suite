@@ -1,10 +1,9 @@
 name: Run tests
 
 on:
-    # Push to master will deploy a dev version, push to stable deploys the latest version (and syncs the master branch)
     push:
-        branches: [master, stable, major/v3]
-    # PRs will run tests (skip deployment), including stacked ones targeting other branches
+        branches: [master]
+    # Including stacked PRs targeting other branches
     pull_request:
     # `publish-to-npm.yaml` tests the commit it is about to publish
     workflow_call:
