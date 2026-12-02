@@ -218,7 +218,8 @@ jobs:
     publish_to_pypi:
         name: Publish to PyPI
         needs: [resolve, publish_npm]
-        if: needs.resolve.outputs.dist-tag == 'latest'
+        # `!cancelled()` because the implicit `success()` also checks the test job that was skipped for the other line.
+        if: ${{ !cancelled() && needs.publish_npm.result == 'success' && needs.resolve.outputs.dist-tag == 'latest' }}
         runs-on: ubuntu-latest
         permissions:
             contents: write
