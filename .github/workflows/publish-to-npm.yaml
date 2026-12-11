@@ -1,8 +1,8 @@
 name: Publish
 
 # Dispatched on master (by `release-published.yml`, `model-release.yml` or by hand, see RELEASE.md), so it can use
-# the environment that holds the token. The code it publishes can come from any release branch, i.e. master or a
-# maintenance branch like `2.x`.
+# the npm environment, which trusted publishing and the app token's policy are tied to. The code it publishes can come
+# from any release branch, i.e. master or a maintenance branch like `2.x`.
 on:
     workflow_dispatch:
         inputs:
@@ -133,14 +133,22 @@ jobs:
             name: npm
             deployment: false
         permissions:
-            contents: write
-            id-token: write # Required for OIDC authentication.
+            contents: read
+            id-token: write # Required for OIDC authentication (npm and the app token).
         steps:
+            - name: Get Open Source Release Bot token
+              id: app-token
+              uses: apify/actions/get-github-app-token@v1.15.0
+              with:
+                  app: apify-open-source-release-bot
+                  permissions: |
+                      contents: write
+
             - name: Checkout Source code
               uses: actions/checkout@v6.1.0
               with:
                   ref: ${{ needs.resolve.outputs.sha }}
-                  token: ${{ secrets.APIFY_SERVICE_ACCOUNT_GITHUB_TOKEN }}
+                  token: ${{ steps.app-token.outputs.token }}
 
             - name: Use Node.js
               uses: actions/setup-node@v6.5.0
@@ -185,7 +193,7 @@ jobs:
             # as its version is already on npm.
             - name: Tag the release
               env:
-                  GH_TOKEN: ${{ secrets.APIFY_SERVICE_ACCOUNT_GITHUB_TOKEN }}
+                  GH_TOKEN: ${{ steps.app-token.outputs.token }}
                   VERSION: ${{ needs.resolve.outputs.version }}
                   SHA: ${{ needs.resolve.outputs.sha }}
                   DIST_TAG: ${{ needs.resolve.outputs.dist-tag }}

@@ -1,0 +1,42 @@
+# Which workflows may get GitHub App tokens for this repository through apify/actions/get-github-app-token.
+# Read from the default branch by https://github.com/apify/github-app-oidc-server, see its README for the format.
+# apify-open-source-release-bot has no organization permissions, but every rule still lists explicit `permissions`.
+version: 1
+apps:
+  apify-open-source-release-bot:
+    # Pushes the version bump commit to the release branch (master or a maintenance branch like 2.x),
+    # pushes the release tag and creates the GitHub release.
+    - workflow: .github/workflows/publish-to-npm.yaml
+      refs:
+        - refs/heads/master
+      environments:
+        - npm
+      events:
+        - workflow_dispatch
+      permissions:
+        contents: write
+
+    # Pushes the new model to a model-update/* branch and opens or updates its pull request,
+    # once for master and once for 2.x.
+    - workflow: .github/workflows/model-updater.yml
+      refs:
+        - refs/heads/master
+      environments:
+        - npm
+      events:
+        - schedule
+        - workflow_dispatch
+      permissions:
+        contents: write
+        pull_requests: write
+
+    # Commits the updated benchmark report to master.
+    - workflow: .github/workflows/e2e-benchmark.yml
+      refs:
+        - refs/heads/master
+      environments:
+        - npm
+      events:
+        - workflow_dispatch
+      permissions:
+        contents: write

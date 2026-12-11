@@ -12,6 +12,7 @@ workflows:
         - 'actions/checkout@v6.1.0'
         - 'actions/setup-node@v6.5.0'
         - 'apify/actions@v1.1.2'
+        - 'apify/actions@v1.15.0'
         - 'stefanzweifel/git-auto-commit-action@v7.2.0'
     '.github/workflows/model-release.yml': []
     '.github/workflows/model-updater.yml':
@@ -20,6 +21,7 @@ workflows:
         - 'actions/setup-node@v6.5.0'
         - 'actions/upload-artifact@v7.0.1'
         - 'apify/actions@v1.1.2'
+        - 'apify/actions@v1.15.0'
         - 'astral-sh/setup-uv@v7.6.0'
     '.github/workflows/publish-to-npm.yaml':
         - 'actions/cache@v5.1.0'
@@ -27,6 +29,7 @@ workflows:
         - 'actions/setup-node@v6.5.0'
         - 'actions/setup-python@v6.3.0'
         - 'apify/actions@v1.1.2'
+        - 'apify/actions@v1.15.0'
         - 'astral-sh/setup-uv@v7.6.0'
         - 'pypa/gh-action-pypi-publish@release/v1'
         - 'stefanzweifel/git-auto-commit-action@v7.2.0'
@@ -108,6 +111,11 @@ dependencies:
             - 'actions/cache@v4'
             - 'pierotofy/set-swap-space@v1.0'
             - 'pnpm/action-setup@v6.0.8'
+    'apify/actions@v1.15.0':
+        ref: 'v1.15.0'
+        commit: 'sha1-fdcde7e606040a4668377b94402d43f37acd5b19'
+        owner_id: 24586296
+        repo_id: 1238646352
     'apify/actions@v1.6.1':
         ref: 'v1.6.1'
         commit: 'sha1-0753500797e072799349e1ca97c504da446f55e6'
