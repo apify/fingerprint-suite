@@ -25,7 +25,7 @@ jobs:
               with:
                   node-version: 24
 
-            - uses: apify/actions/pnpm-install@v1.1.2
+            - uses: apify/actions/pnpm-install@v1.15.0
 
             - name: Install Playwright deps
               run: pnpm exec playwright install
@@ -94,7 +94,7 @@ jobs:
               with:
                   node-version: 22
 
-            - uses: apify/actions/pnpm-install@v1.1.2
+            - uses: apify/actions/pnpm-install@v1.15.0
 
             - name: Download artifacts
               uses: actions/download-artifact@v8.0.1
@@ -159,7 +159,7 @@ jobs:
               with:
                   node-version: 24
 
-            - uses: apify/actions/pnpm-install@v1.1.2
+            - uses: apify/actions/pnpm-install@v1.15.0
 
             - uses: actions/download-artifact@v8.0.1
               with:

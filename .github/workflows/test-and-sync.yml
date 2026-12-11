@@ -33,7 +33,7 @@ jobs:
               with:
                   node-version: 24
 
-            - uses: apify/actions/pnpm-install@v1.1.2
+            - uses: apify/actions/pnpm-install@v1.15.0
 
             - run: pnpm lint
 
@@ -58,7 +58,7 @@ jobs:
               with:
                   node-version: ${{ matrix.node-version }}
 
-            - uses: apify/actions/pnpm-install@v1.1.2
+            - uses: apify/actions/pnpm-install@v1.15.0
 
             - name: Install Playwright deps
               run: pnpm exec playwright install --with-deps

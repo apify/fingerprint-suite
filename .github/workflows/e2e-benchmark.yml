@@ -32,7 +32,7 @@ jobs:
               with:
                   node-version: 24
 
-            - uses: apify/actions/pnpm-install@v1.1.2
+            - uses: apify/actions/pnpm-install@v1.15.0
 
             - name: Install browsers
               run: pnpm exec playwright install
