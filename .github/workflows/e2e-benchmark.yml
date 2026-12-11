@@ -5,7 +5,8 @@ on:
     workflow_dispatch:
 
 permissions:
-    contents: write
+    contents: read
+    id-token: write # Required to get the app token.
 
 jobs:
     run_benchmark:
@@ -15,15 +16,23 @@ jobs:
             deployment: false
 
         steps:
+            - name: Get Open Source Release Bot token
+              id: app-token
+              uses: apify/actions/get-github-app-token@v1.15.0
+              with:
+                  app: apify-open-source-release-bot
+                  permissions: |
+                      contents: write
+
             - uses: actions/checkout@v6.1.0
               with:
-                  token: ${{ secrets.APIFY_SERVICE_ACCOUNT_GITHUB_TOKEN }}
+                  token: ${{ steps.app-token.outputs.token }}
             - name: Use Node.js 22
               uses: actions/setup-node@v6.5.0
               with:
                   node-version: 24
 
-            - uses: apify/actions/pnpm-install@v1.1.2
+            - uses: apify/actions/pnpm-install@v1.15.0
 
             - name: Install browsers
               run: pnpm exec playwright install

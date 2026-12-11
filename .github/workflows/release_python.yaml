@@ -8,7 +8,7 @@ jobs:
         name: Publish to PyPI
         runs-on: ubuntu-latest
         permissions:
-            contents: write
+            contents: read
             id-token: write # Required for OIDC authentication.
         environment:
             name: pypi
