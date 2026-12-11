@@ -230,7 +230,7 @@ jobs:
         if: ${{ !cancelled() && needs.publish_npm.result == 'success' && needs.resolve.outputs.dist-tag == 'latest' }}
         runs-on: ubuntu-latest
         permissions:
-            contents: write
+            contents: read
             id-token: write # Required for OIDC authentication.
         environment:
             name: pypi
