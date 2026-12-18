@@ -33,11 +33,10 @@ const cache = {
  * @param proxyHandler Proxy handled with the new value.
  */
 function overridePropertyWithProxy(masterObject, propertyName, proxyHandler) {
-    const originalObject = masterObject[propertyName];
     const proxy = new Proxy(masterObject[propertyName], stripProxyFromErrors(proxyHandler));
 
     redefineProperty(masterObject, propertyName, { value: proxy });
-    redirectToString(proxy, originalObject);
+    redirectToString(proxy);
 }
 
 const prototypeProxyHandler = {
@@ -80,14 +79,13 @@ function useStrictModeExceptions(prop) {
  */
 function overrideGetterWithProxy(masterObject, propertyName, proxyHandler) {
     const fn = Object.getOwnPropertyDescriptor(masterObject, propertyName).get;
-    const fnStr = fn.toString; // special getter function string
     const proxyObj = new Proxy(fn, {
         ...stripProxyFromErrors(proxyHandler),
         ...prototypeProxyHandler,
     });
 
     redefineProperty(masterObject, propertyName, { get: proxyObj });
-    redirectToString(proxyObj, fnStr);
+    redirectToString(proxyObj);
 }
 
 /**
@@ -116,13 +114,29 @@ function overrideInstancePrototype(instance, overrideObj) {
     }
 }
 
+// All functions we have proxied. The single `Function.prototype.toString` proxy below consults this
+// set so every proxied function reports a native string, without stacking a proxy layer per override.
+const proxiedFunctions = new WeakSet();
+let toStringProxyInstalled = false;
+
 /**
- * Updates the .toString method in Function.prototype to return a native string representation of the function.
- * @param {*} proxyObj
- * @param {*} originalObj
+ * Makes a proxied function report a native `toString` representation.
+ *
+ * The `Function.prototype.toString` override is installed only once; later calls just register the
+ * proxy. Previously each call wrapped the current `Function.prototype.toString` in a new Proxy, so N
+ * overrides produced N nested proxies and every `toString` call cascaded through all of them, slowing
+ * down pages that probe native code heavily (e.g. anti-bot challenges). See apify/fingerprint-suite#413.
+ * @param {*} proxyObj The proxied function to report as native.
  */
-function redirectToString(proxyObj, originalObj) {
+function redirectToString(proxyObj) {
     if (getSlim()) return;
+
+    proxiedFunctions.add(proxyObj);
+
+    if (toStringProxyInstalled) return;
+    toStringProxyInstalled = true;
+
+    const nativeToString = Function.prototype.toString;
 
     const handler = {
         setPrototypeOf: (target, newProto) => {
@@ -141,10 +155,10 @@ function redirectToString(proxyObj, originalObj) {
                 return makeNativeString('toString');
             }
 
-            // `toString` targeted at our proxied Object detected
-            if (ctx === proxyObj) {
+            // `toString` targeted at one of our proxied Objects detected
+            if (proxiedFunctions.has(ctx)) {
                 // Return the toString representation of our original object if possible
-                return makeNativeString(proxyObj.name);
+                return makeNativeString(ctx.name);
             }
 
             // Check if the toString prototype of the context is the same as the global prototype,
@@ -156,7 +170,7 @@ function redirectToString(proxyObj, originalObj) {
                 return ctx.toString();
             }
 
-            if (Object.getPrototypeOf(ctx) === proxyObj) {
+            if (proxiedFunctions.has(Object.getPrototypeOf(ctx))) {
                 try {
                     return target.call(ctx);
                 } catch (err) {
@@ -187,7 +201,7 @@ function redirectToString(proxyObj, originalObj) {
         },
     };
 
-    const toStringProxy = new Proxy(Function.prototype.toString, stripProxyFromErrors(handler));
+    const toStringProxy = new Proxy(nativeToString, stripProxyFromErrors(handler));
     redefineProperty(Function.prototype, 'toString', {
         value: toStringProxy,
     });

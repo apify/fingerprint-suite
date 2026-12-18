@@ -507,6 +507,46 @@ describe('FingerprintInjector', () => {
     });
 
     describe('helpers', () => {
+        test('overridden functions keep a native toString without stacking proxies (#413)', async () => {
+            const browser = await chromium.launch({ channel: 'chrome' });
+            const context = await newInjectedContext(browser, {
+                fingerprintOptions: { browsers: [{ name: 'chrome', minVersion: 90 }] },
+            });
+            const page = await context.newPage();
+
+            const result = await page.evaluate(() => {
+                const toStr = Function.prototype.toString;
+                const uaGetter = Object.getOwnPropertyDescriptor(Navigator.prototype, 'userAgent')!.get!;
+
+                // 200k calls stay well under a second once a single proxy is installed; the previous
+                // per-override proxy nesting pushed this into tens of seconds.
+                const start = performance.now();
+                for (let i = 0; i < 200_000; i++) toStr.call(Array.prototype.push);
+                const elapsedMs = performance.now() - start;
+
+                return {
+                    elapsedMs,
+                    overriddenGetter: toStr.call(uaGetter),
+                    overriddenGetterName: uaGetter.name,
+                    overriddenFunction: toStr.call(WebGLRenderingContext.prototype.getParameter),
+                    toStringItself: toStr.call(toStr),
+                    untouchedNative: toStr.call(Array.prototype.push),
+                };
+            });
+
+            // Masking must stay byte-for-byte native, just as before the refactor.
+            expect(result.overriddenGetter).toBe(`function ${result.overriddenGetterName}() { [native code] }`);
+            expect(result.overriddenFunction).toBe('function getParameter() { [native code] }');
+            expect(result.toStringItself).toBe('function toString() { [native code] }');
+            expect(result.untouchedNative).toBe('function push() { [native code] }');
+            // Generous bound: the regression ran ~30s, the fix ~0.03s.
+            expect(result.elapsedMs).toBeLessThan(5000);
+
+            await page.close();
+            await context.close();
+            await browser.close();
+        });
+
         test('Playwright helpers', async () => {
             const browser = await chromium.launch();
             const context = await newInjectedContext(browser, {
